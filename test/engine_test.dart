@@ -15,7 +15,8 @@ void main() {
       expect(d.stories.length, 3);
       expect(d.stories.every((s) => s.choices.length == 2), isTrue);
     }
-    expect(c.wishes.length, 17);
+    expect(c.wishes.length, 20);
+    expect((c.republic.bills.length, c.republic.cases.length), (8, 10));
   });
 
   test('節奏：積極升級時一小時內能上弦', () {
@@ -78,6 +79,49 @@ void main() {
       w.step(.1);
     }
     expect((w.room, w.stuck > 0), (29, true));
+  });
+
+  test('共和國：歸化、修憲、審案、上弦後保留', () {
+    final g = make()..gold = 1e9;
+    g.thread = 1e6;
+    expect((g.canPropose, g.canCampaign, g.naturalize()), (false, false, false));
+    expect(g.buyAlbum(), isTrue);
+    expect(g.buyAlbum(), isFalse);
+    g.away(Game.year);
+    expect(g.canNaturalize, isFalse);
+    g.away(Game.year);
+    expect(g.naturalize(), isTrue);
+    final atk = g.atk('ma', plain: true);
+    for (var i = 0; i < 200 && g.lawCount < 8; i++) {
+      final n = g.lawCount;
+      while (g.canCampaign && g.support < .85) {
+        g.campaign();
+      }
+      final v = g.propose()!;
+      expect(g.lawCount, n + (v.passed ? 1 : 0));
+      expect(v.passed, v.attend >= 134 && v.yes >= v.attend * .75);
+      expect(g.propose(), isNull);
+      g.away(200);
+    }
+    expect((g.lawCount, g.nextBill, g.canPropose), (8, null, false));
+    expect(g.atk('ma', plain: true) / atk, greaterThan(1.19));
+    for (var i = 0; i < 10; i++) {
+      g.judge(g.currentCase.unconstitutional);
+      g.judge(true);
+      g.away(90);
+    }
+    expect((g.rep.right, g.wishProgress(17), g.wishProgress(18), g.wishProgress(19)), (10, 1, 3, 10));
+    g.best = 30;
+    g.rewind();
+    final copy = make();
+    expect(copy.importCode(g.exportCode(DateTime.now())), isTrue);
+    expect((copy.rep.citizen, copy.lawCount, copy.rep.right), (true, 8, 10));
+  });
+
+  test('讀得懂網頁版的共和國存檔', () {
+    final g = make();
+    expect(g.importCode(File('test/web_save_republic.txt').readAsStringSync()), isTrue);
+    expect((g.rep.citizen, g.rep.album, g.rep.caseNo, g.rep.right), (true, true, 1, 1));
   });
 
   test('數字格式', () {

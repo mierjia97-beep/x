@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -229,6 +231,217 @@ class HousePage extends StatelessWidget {
   }
 }
 
+class RepublicPage extends StatelessWidget {
+  const RepublicPage({super.key, required this.session});
+  final Session session;
+
+  Widget _box(List<Widget> c) => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.only(top: 12),
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(color: kPink, borderRadius: BorderRadius.circular(16)),
+    child: _col(c),
+  );
+
+  Future<void> _naturalize(BuildContext context) async {
+    var ok = false;
+    session.act(() => ok = session.game.naturalize());
+    if (!ok) return;
+    HapticFeedback.mediumImpact();
+    await showCard<void>(context, '歡迎，新國民', [
+      const Text('Sonini 蓋章，Yeonini 獻花，Woonini 大笑，Minnini 唱國歌，Shunini 說：「嗯。」手續完成。'),
+      const SizedBox(height: 18),
+      Builder(
+        builder: (c) => FilledButton(onPressed: () => Navigator.pop(c), child: const Text('宣誓完畢')),
+      ),
+    ]);
+  }
+
+  List<Widget> _citizen(BuildContext context, TextTheme t) {
+    final g = session.game, r = g.rep;
+    if (r.citizen) {
+      return [Text('你是共和國國民', style: t.titleMedium), const Text('享有選舉權與提案權，鈕扣掉落 +10%。不買第二張專輯也不會怎麼樣。')];
+    }
+    return [
+      Text('申請歸化', style: t.titleMedium),
+      if (r.album) ...[
+        Text('專輯已持有 ${(r.hold / Game.year).toStringAsFixed(1)} 年，滿 2 年可以申請。這裡的一年是 30 分鐘，離線也會計算。'),
+        const SizedBox(height: 8),
+        Meter(r.hold / Game.year / 2, height: 10, back: Colors.white),
+        const SizedBox(height: 10),
+        FilledButton(onPressed: g.canNaturalize ? () => _naturalize(context) : null, child: const Text('申請歸化')),
+      ] else ...[
+        const Text('持有一張正式專輯滿二年，就能成為國民。一張就夠，多買不會比較快。'),
+        const SizedBox(height: 10),
+        FilledButton(
+          onPressed: g.gold >= Game.albumPrice ? () => session.act(g.buyAlbum) : null,
+          child: const Text('購買專輯・${Game.albumPrice} 鈕扣'),
+        ),
+      ],
+    ];
+  }
+
+  List<Widget> _assembly(TextTheme t) {
+    final g = session.game, r = g.rep, v = r.vote, b = g.nextBill;
+    return [
+      Text('國民大會', style: t.titleMedium),
+      Text(
+        v == null
+            ? '二百席代表就座，等待下一個修憲案。'
+            : '出席 ${v.attend} 席，同意 ${v.yes} 席。${v.passed
+                  ? '「${v.bill.name}」通過，由議長公布。'
+                  : v.quorum
+                  ? '同意未達出席的四分之三，未通過。'
+                  : '出席未達三分之二，未能表決。'}',
+      ),
+      const SizedBox(height: 12),
+      Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Semantics(
+            label: v == null ? '二百席代表' : '同意 ${v.yes}，反對 ${v.attend - v.yes}，缺席 ${200 - v.attend}',
+            child: AspectRatio(
+              aspectRatio: 2,
+              child: CustomPaint(
+                painter: _Seats(v?.yes, v?.attend),
+                child: Align(
+                  alignment: const Alignment(0, .96),
+                  child: ExcludeSemantics(
+                    child: Text.rich(
+                      TextSpan(
+                        text: '${v?.yes ?? 200}\n',
+                        style: const TextStyle(fontSize: 28, height: 1.1),
+                        children: [TextSpan(text: v == null ? '席' : '席同意', style: const TextStyle(fontSize: 14))],
+                      ),
+                      textAlign: TextAlign.center,
+                      textScaler: TextScaler.noScaling,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      if (v != null)
+        Center(
+          child: Wrap(
+            spacing: 16,
+            children: [
+              for (final (c, l) in [(kAccent, '同意 ${v.yes}'), (_no, '反對 ${v.attend - v.yes}'), (_absent, '缺席 ${200 - v.attend}')])
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.circle, size: 12, color: c),
+                    const SizedBox(width: 5),
+                    Text(l, style: t.bodySmall),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      if (b == null)
+        const Padding(padding: EdgeInsets.only(top: 12), child: Text('八條修憲案全數通過。立法院表示：沒有意見，也不能有意見。'))
+      else
+        _box([
+          Text(b.name, style: t.titleMedium),
+          Text('通過後${b.effect}'),
+          Text(b.note, style: t.bodySmall),
+          const SizedBox(height: 10),
+          Text('民調支持度 ${(g.support * 100).round()}%。需要三分之二出席、其中四分之三同意。'),
+          const SizedBox(height: 10),
+          _wrap([
+            FilledButton(
+              onPressed: g.canPropose
+                  ? () => session.act(() {
+                      if (g.propose()?.passed ?? false) HapticFeedback.mediumImpact();
+                    })
+                  : null,
+              child: Text(r.billWait > 0 ? '${r.billWait.ceil()} 秒後開議' : '提案・${g.billCost} 絲線'),
+            ),
+            FilledButton(
+              onPressed: g.canCampaign ? () => session.act(g.campaign) : null,
+              style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: kInk),
+              child: Text(r.campaign >= 6 ? '已走遍全國' : '下鄉宣傳・${fmt(g.campaignCost)} 鈕扣'),
+            ),
+          ]),
+          if (!r.citizen)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('取得國籍後才能提案和宣傳。', style: t.bodySmall),
+            ),
+        ]),
+    ];
+  }
+
+  List<Widget> _court(TextTheme t) {
+    final g = session.game, r = g.rep, q = g.currentCase, shut = r.trialWait > 0;
+    return [
+      Text('憲法法庭', style: t.titleMedium),
+      if (r.ruling case (final k, final ok, final got)?)
+        Semantics(
+          liveRegion: true,
+          child: _box([
+            Text(k.article, style: t.bodySmall),
+            Text('${ok ? '裁判正確' : '大法官們搖搖頭'}，本案${k.unconstitutional ? '違憲' : '合憲'}。${k.reason}（絲線 +$got）'),
+          ]),
+        ),
+      _box([
+        Text(q.title, style: t.bodySmall),
+        Text(shut ? '首席大法官 Shunini 正在午睡，${r.trialWait.ceil()} 秒後開庭。' : q.text),
+        const SizedBox(height: 12),
+        _wrap([
+          for (final (l, bad) in const [('合憲', false), ('違憲', true)])
+            FilledButton(onPressed: shut ? null : () => session.act(() => g.judge(bad)), child: Text(l)),
+        ]),
+      ]),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final g = session.game, t = Theme.of(context).textTheme;
+    Widget entry(List<Widget> c) => _col([const Divider(color: kLine, height: 22), ...c]);
+    return _col([
+      Text('i-dle 聯合共和國', style: t.titleLarge),
+      const Text('主權屬於國民，文化屬於共同記憶。'),
+      _box(_citizen(context, t)),
+      const SizedBox(height: 22),
+      ..._assembly(t),
+      const SizedBox(height: 22),
+      ..._court(t),
+      const SizedBox(height: 22),
+      Text('法典摘要', style: t.titleMedium),
+      for (final b in g.laws) entry([Text(b.name), Text('已施行，${b.effect}', style: t.bodySmall)]),
+      for (final (no, text) in g.c.republic.articles) entry([Text(no, style: t.bodySmall), Text(text)]),
+    ]);
+  }
+}
+
+const _no = Color(0xFF5B7FC4), _absent = Color(0xFFD9C3C8);
+
+/// 二百席半圓議場：先坐滿同意，再坐反對，最後是缺席。
+class _Seats extends CustomPainter {
+  const _Seats(this.yes, this.attend);
+  final int? yes, attend;
+  static final _pos = [
+    for (final (r, n) in const [22, 26, 30, 36, 41, 45].indexed)
+      for (var i = 0; i < n; i++) (pi * (1 - i / (n - 1)), 78.0 + r * 19),
+  ]..sort((a, b) => b.$1.compareTo(a.$1));
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 400);
+    for (final (i, (a, r)) in _pos.indexed) {
+      final color = yes == null ? kRose : (i < yes! ? kAccent : (i < attend! ? _no : _absent));
+      canvas.drawCircle(Offset(200 + r * cos(a), 190 - r * sin(a)), 6, Paint()..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Seats old) => old.yes != yes || old.attend != attend;
+}
+
 class WindPage extends StatelessWidget {
   const WindPage({super.key, required this.session});
   final Session session;
@@ -236,7 +449,7 @@ class WindPage extends StatelessWidget {
   Future<void> _rewind(BuildContext context) async {
     final g = session.game;
     final ok = await showCard<bool>(context, '確定要上弦嗎？', [
-      const Text('等級、鈕扣和走過的房間會歸零。親密度、心事、絲線和家具都會留著。'),
+      const Text('等級、鈕扣和走過的房間會歸零。親密度、心事、絲線、家具、國籍和法律都會留著。'),
       const SizedBox(height: 16),
       Builder(
         builder: (c) => FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('讓今晚重來')),

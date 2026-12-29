@@ -28,6 +28,10 @@ flutter run --release
 
 這個 IPA 沒有簽署，不能直接裝到裝置上，要先用自己的 Apple ID 或開發者憑證簽署。私有儲存庫的 macOS 執行時間會以較高倍率計算額度。
 
+## 共和國
+
+改編自《i-dle 聯合共和國法典彙編》：持有專輯滿二年歸化、國民大會二百席修憲表決、憲法法庭審案。內容在 `assets/game.json` 的 `republic`，規則在 `lib/engine.dart`。
+
 ## 版面
 
 - iPhone：只有直向

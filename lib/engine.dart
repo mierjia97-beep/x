@@ -13,6 +13,7 @@ class Content {
       foes = [for (final f in j['foes'] as List) List<String>.from(f as List)],
       house = [for (final h in j['house'] as List) Furniture(h as J)],
       events = [for (final e in j['events'] as List) Visit(e as J)],
+      republic = Republic(j['republic'] as J),
       wishes = [for (final w in j['wishes'] as List) Wish(w[0] as String, w[1] as int, w[2] as int)];
   factory Content.parse(String s) => Content(jsonDecode(s) as J);
   final List<Doll> dolls;
@@ -21,6 +22,75 @@ class Content {
   final List<Furniture> house;
   final List<Visit> events;
   final List<Wish> wishes;
+  final Republic republic;
+}
+
+/// 共和國：修憲案、憲法案件和法典摘要。
+class Republic {
+  Republic(J j)
+    : bills = [for (final b in j['bills'] as List) Bill(b as J)],
+      cases = [for (final c in j['cases'] as List) Case(c as J)],
+      articles = [for (final a in j['articles'] as List) (a[0] as String, a[1] as String)];
+  final List<Bill> bills;
+  final List<Case> cases;
+  final List<(String, String)> articles;
+}
+
+class Bill {
+  Bill(J j)
+    : name = j['n'] as String,
+      kind = j['k'] as String,
+      value = (j['v'] as num).toDouble(),
+      effect = j['d'] as String,
+      note = j['e'] as String;
+  final String name, kind, effect, note;
+  final double value;
+}
+
+class Case {
+  Case(J j)
+    : title = j['t'] as String,
+      text = j['x'] as String,
+      article = j['r'] as String,
+      reason = j['w'] as String,
+      unconstitutional = j['bad'] == 1;
+  final String title, text, article, reason;
+  final bool unconstitutional;
+}
+
+/// 國民大會一次表決的結果（共二百席）。
+class Vote {
+  const Vote(this.bill, this.attend, this.yes);
+  final Bill bill;
+  final int attend, yes;
+  bool get quorum => attend >= 134;
+  bool get passed => quorum && yes * 4 >= attend * 3;
+}
+
+/// 共和國的存檔狀態；laws 是已通過修憲案的位元遮罩。
+class RepublicState {
+  bool album = false, citizen = false;
+  double hold = 0, billWait = 0, trialWait = 0;
+  int campaign = 0, laws = 0, caseNo = 0, right = 0;
+  // 不存檔
+  Vote? vote;
+  (Case, bool, int)? ruling;
+
+  J toJson() => {
+    'own': album ? 1 : 0, 'hold': hold, 'cit': citizen ? 1 : 0, 'sup': campaign, 'laws': laws, //
+    'bill': billWait, 'trial': trialWait, 'q': caseNo, 'right': right,
+  };
+  void load(J j) {
+    album = _i(j['own'], 0, 1, 0) == 1;
+    citizen = _i(j['cit'], 0, 1, 0) == 1;
+    hold = max(0, _d(j['hold'], 0));
+    billWait = max(0, _d(j['bill'], 0));
+    trialWait = max(0, _d(j['trial'], 0));
+    campaign = _i(j['sup'], 0, 6, 0);
+    laws = _i(j['laws'], 0, 255, 0);
+    caseNo = _i(j['q'], 0, 1 << 30, 0);
+    right = _i(j['right'], 0, 1 << 30, 0);
+  }
 }
 
 class Doll {
@@ -155,6 +225,7 @@ class Game {
   late bool auto, shift, autoLevel;
   late Map<String, int> n, h;
   late Map<String, DollState> d;
+  late RepublicState rep;
   DateTime savedAt = DateTime.now();
 
   Foe? foe;
@@ -177,6 +248,7 @@ class Game {
     n = {'chat': 0, 'furn': 0, 'gift': 0, 'story': 0, 'event': 0, 'kill': 0};
     h = {for (final f in c.house) f.id: 0};
     d = {for (final x in c.dolls) x.id: DollState()};
+    rep = RepublicState();
     startRun();
   }
 
@@ -199,7 +271,7 @@ class Game {
   J toJson(DateTime now) => {
     'v': 1, 'you': you, 'gold': gold, 'thread': thread, 'room': room, 'max': best, 'kill': kill, //
     'wind': wind, 'w': wish, 'ev': ev, 't': now.millisecondsSinceEpoch, 'auto': auto, 'shift': shift,
-    'lvl': autoLevel, 'mul': mul, 'n': n, 'h': h, 'd': {for (final e in d.entries) e.key: e.value.toJson()},
+    'lvl': autoLevel, 'mul': mul, 'n': n, 'h': h, 'rep': rep.toJson(), 'd': {for (final e in d.entries) e.key: e.value.toJson()},
   };
 
   bool load(Object? o) {
@@ -226,6 +298,7 @@ class Game {
     for (final k in h.keys.toList()) {
       h[k] = _i(o['h'] is J ? o['h'][k] : null, 0, 9999, 0);
     }
+    if (o['rep'] case final J r) rep.load(r);
     for (final e in d.entries) {
       final v = o['d'][e.key];
       if (v is J) e.value.load(v);
@@ -259,6 +332,7 @@ class Game {
         _mood(s) *
         (1 + s.love * .004) *
         (1 + h['rack']! * .15) *
+        law('atk') *
         windBonus *
         (heart(id) == '勇敢的心' ? 1.5 : 1) *
         (!plain && on('ma') ? 1.8 : 1);
@@ -266,7 +340,13 @@ class Game {
 
   double maxHp(String id) {
     final s = d[id]!;
-    return doll(id).hp * grow(s.lv) * (1 + s.love * .004) * (1 + h['quilt']! * .18) * windBonus * (heart(id) == '溫柔的心' ? 1.5 : 1);
+    return doll(id).hp *
+        grow(s.lv) *
+        (1 + s.love * .004) *
+        (1 + h['quilt']! * .18) *
+        law('hp') *
+        windBonus *
+        (heart(id) == '溫柔的心' ? 1.5 : 1);
   }
 
   double cost(String id, [int k = 1]) => doll(id).cost * pow(1.1, d[id]!.lv - 1) * (pow(1.1, k) - 1) / .1;
@@ -277,10 +357,11 @@ class Game {
   static bool isBoss(int r) => r % 5 == 0;
   static int area(int r) => (r - 1) ~/ 5 % 5;
   static double foeHp(int r) => 45 * pow(1.42, r - 1) * (isBoss(r) ? 6 : 1).toDouble();
-  double foeGold(int r) => 5 * pow(1.26, r - 1) * (isBoss(r) ? 8 : 1) * (1 + h['fire']! * .2) * windBonus;
+  double foeGold(int r) =>
+      5 * pow(1.26, r - 1) * (isBoss(r) ? 8 : 1) * (1 + h['fire']! * .2) * law('gold') * (rep.citizen ? 1.1 : 1) * windBonus;
   double sewRate(String id) {
     final s = d[id]!;
-    return s.job == 'sew' ? .045 * (1 + s.lv / 40) * _mood(s) * (1 + h['sew']! * .25) : 0;
+    return s.job == 'sew' ? .045 * (1 + s.lv / 40) * _mood(s) * (1 + h['sew']! * .25) * law('thread') : 0;
   }
 
   List<Doll> get team => [
@@ -303,6 +384,9 @@ class Game {
       8 => n['event']!,
       11 => wind,
       14 => n['kill']!,
+      17 => rep.citizen ? 1 : 0,
+      18 => lawCount,
+      19 => rep.right,
       _ => 0,
     };
     return min(v, c.wishes[i].goal);
@@ -418,12 +502,13 @@ class Game {
     buff.updateAll((_, v) => v - dt);
     if (stuck > 0) stuck -= dt;
     ev -= dt;
+    _years(dt);
     for (final x in c.dolls) {
       final s = d[x.id]!, m = maxHp(x.id);
       s.cd -= dt;
       s.talk = max(0, s.talk - dt);
       if (s.job == 'rest') {
-        s.mood = min(100, s.mood + dt * .7 * (1 + h['crib']! * .3));
+        s.mood = min(100, s.mood + dt * .7 * (1 + h['crib']! * .3) * law('rest'));
         s.hp = min(m, s.hp + m * .05 * dt);
       } else {
         s.mood = max(0, s.mood - dt * (s.job == 'sew' ? .05 : .07));
@@ -521,6 +606,7 @@ class Game {
 
   /// 離線（或 App 在背景）期間的收益。
   Away away(double sec) {
+    _years(max(0, sec));
     final t = min(max(0.0, sec), (8 + h['box']! * 2) * 3600.0);
     var g = 0.0, th = 0.0;
     if (team.isNotEmpty) {
@@ -599,6 +685,79 @@ class Game {
     if (wish >= c.wishes.length || wishProgress(wish) < c.wishes[wish].goal) return false;
     thread += c.wishes[wish++].reward;
     return true;
+  }
+
+  /* ---------- 共和國 ---------- */
+  /// 遊戲裡的一年是 30 分鐘，離線也會計算。
+  static const year = 1800.0, albumPrice = 300;
+  bool _law(int i) => rep.laws >> i & 1 == 1;
+  List<Bill> get laws => [
+    for (final (i, b) in c.republic.bills.indexed)
+      if (_law(i)) b,
+  ];
+  int get lawCount => laws.length;
+  double law(String kind) => 1 + laws.where((b) => b.kind == kind).fold(0.0, (a, b) => a + b.value);
+  int get _nextBill => [for (var i = 0; i < c.republic.bills.length; i++) i].firstWhere((i) => !_law(i), orElse: () => -1);
+  Bill? get nextBill => _nextBill < 0 ? null : c.republic.bills[_nextBill];
+  double get support => min(.95, .52 + min(.12, d.values.fold(0.0, (a, s) => a + s.love) / 5000) + .07 * rep.campaign);
+  int get billCost => (15 * pow(1.35, lawCount)).ceil();
+  double get campaignCost => foeGold(isBoss(best) ? best - 1 : best) * 25;
+  bool get canNaturalize => rep.album && !rep.citizen && rep.hold >= 2 * year;
+  bool get canCampaign => rep.citizen && rep.campaign < 6 && gold >= campaignCost;
+  bool get canPropose => rep.citizen && nextBill != null && rep.billWait <= 0 && thread >= billCost;
+  Case get currentCase => c.republic.cases[rep.caseNo % c.republic.cases.length];
+
+  void _years(double t) {
+    if (rep.album && !rep.citizen) rep.hold = min(2 * year, rep.hold + t);
+    rep.billWait = max(0, rep.billWait - t);
+    rep.trialWait = max(0, rep.trialWait - t);
+  }
+
+  bool buyAlbum() {
+    if (rep.album || gold < albumPrice) return false;
+    gold -= albumPrice;
+    return rep.album = true;
+  }
+
+  bool naturalize() => canNaturalize && (rep.citizen = true);
+
+  bool campaign() {
+    if (!canCampaign) return false;
+    gold -= campaignCost;
+    rep.campaign++;
+    return true;
+  }
+
+  Vote? propose() {
+    if (!canPropose) return null;
+    final i = _nextBill, p = support, show = min(.97, .74 + .04 * rep.campaign);
+    thread -= billCost;
+    var attend = 0, yes = 0;
+    for (var k = 0; k < 200; k++) {
+      if (rng.nextDouble() >= show) continue;
+      attend++;
+      if (rng.nextDouble() < p) yes++;
+    }
+    final v = rep.vote = Vote(c.republic.bills[i], attend, yes);
+    if (v.passed) {
+      rep.laws |= 1 << i;
+      rep.campaign = 0;
+      rep.billWait = 120;
+    } else {
+      rep.campaign = min(6, rep.campaign + 1);
+      rep.billWait = 40;
+    }
+    return v;
+  }
+
+  void judge(bool unconstitutional) {
+    if (rep.trialWait > 0) return;
+    final q = currentCase, ok = q.unconstitutional == unconstitutional, got = ok ? 5 + best ~/ 2 : 1;
+    thread += got;
+    if (ok) rep.right++;
+    rep.ruling = (q, ok, got);
+    rep.caseNo++;
+    rep.trialWait = 90;
   }
 
   int rewind() {

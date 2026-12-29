@@ -21,6 +21,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ('養成', Icons.auto_awesome),
     ('談心', Icons.favorite),
     ('娃娃屋', Icons.cottage),
+    ('共和國', Icons.account_balance),
     ('上弦', Icons.history),
     ('設定', Icons.settings),
   ];
@@ -191,7 +192,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             0 => GrowPage(session: s, id: sel),
             1 => TalkPage(key: ValueKey(sel), session: s, id: sel),
             2 => HousePage(session: s),
-            3 => WindPage(session: s),
+            3 => RepublicPage(session: s),
+            4 => WindPage(session: s),
             _ => SettingsPage(session: s),
           },
         ),
@@ -215,7 +217,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   );
 
   bool _dot(int i) =>
-      i == 1 && g.c.dolls.any((x) => g.storyReady(x.id)) || i == 2 && g.c.house.any((f) => g.thread >= g.furnitureCost(f));
+      i == 1 && g.c.dolls.any((x) => g.storyReady(x.id)) ||
+      i == 2 && g.c.house.any((f) => g.thread >= g.furnitureCost(f)) ||
+      i == 3 && g.canNaturalize;
 
   Widget _wide(Widget child) => Center(
     child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 860), child: child),

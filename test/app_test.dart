@@ -86,6 +86,48 @@ void main() {
     await _close(t, s);
   });
 
+  testWidgets('共和國：手機與 iPad', (t) async {
+    final s = await _open(t, const Size(320, 568));
+    final g = s.game;
+    s.act(() => g.gold = 1e7);
+    s.act(() => g.thread = 9000);
+    await t.tap(find.text('共和國'));
+    await t.pump(const Duration(milliseconds: 400));
+    await _tapShown(t, find.textContaining('購買專輯・'));
+    s.act(() => g.rep.hold = 2 * Game.year);
+    await t.pump(const Duration(milliseconds: 300));
+    await _tapShown(t, find.widgetWithText(FilledButton, '申請歸化'));
+    await _tapShown(t, find.text('宣誓完畢'));
+    for (var i = 0; i < 5; i++) {
+      await _tapShown(t, find.textContaining('下鄉宣傳'));
+    }
+    await _tapShown(t, find.textContaining('提案・'));
+    expect(g.rep.vote, isNotNull);
+    await _tapShown(t, find.text('違憲'));
+    expect(g.rep.right, 1);
+    expect(t.takeException(), isNull);
+    await t.ensureVisible(find.text('i-dle 聯合共和國'));
+    await _shot('rep_se');
+    for (final (n, z) in const [
+      ('rep_port', Size(834, 1194)),
+      ('rep_land', Size(1194, 834)),
+      ('rep_mini', Size(1024, 600)),
+      ('rep_phone', Size(393, 852)),
+    ]) {
+      t.view.physicalSize = z * 2;
+      await t.pump(const Duration(milliseconds: 300));
+      await t.ensureVisible(find.text('國民大會'));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(t.takeException(), isNull, reason: n);
+      await _shot(n);
+    }
+    t.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(t.takeException(), isNull);
+    await _close(t, s);
+  });
+
   testWidgets('敲門事件', (t) async {
     final s = await _open(t, const Size(393, 852));
     s.act(() => s.game.ev = 0);
