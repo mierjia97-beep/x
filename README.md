@@ -26,6 +26,8 @@ flutter run --release
 
 推到 `main`、開 PR，或在 Actions 頁面按 Run workflow，就會先跑測試，再用雲端 Mac 編譯。完成後在該次執行的 Artifacts 下載 `midnight_dolls-unsigned-ipa`。
 
+雲端 Mac 滿載時，工作可能排不到而被取消。可以在 Run workflow 選另一種 Mac 再試。
+
 這個 IPA 沒有簽署，不能直接裝到裝置上，要先用自己的 Apple ID 或開發者憑證簽署。私有儲存庫的 macOS 執行時間會以較高倍率計算額度。
 
 ## 共和國
